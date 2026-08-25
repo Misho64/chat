@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Terminal Security Gate & Admin Chat</title>
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+  
+  <style>
+    :root {
+      --bg-color: #0d0f12;
+      --terminal-bar: #161b22;
+      --text-green: #00ff66;
+      --accent-pink: #ff2a85;
+      --border-color: #21262d;
+      --error-red: #ff3333;
+      --admin-gold: #ffbd2e;
+      --code-bg: #050608;
+      --font-mono: 'Consolas', 'Fira Code', 'Courier New', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-mono);
+    }
+
+    body {
+      background-color: var(--bg-color);
+      color: var(--text-green);
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 15px;
+      overflow: hidden;
+    }
+
+    /* النوافذ المنبثقة */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(13, 15, 18, 0.98);
+      z-index: 9999;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 480px;
+      background: #090a0f;
+      border: 1px solid var(--accent-pink);
+      box-shadow: 0 0 20px rgba(255, 42, 133, 0.25);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .modal-body {
+      padding: 25px;
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    .modal-prompt {
+      color: var(--text-green);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .modal-input {
+      background: #000;
+      border: 1px solid var(--accent-pink);
+      color: var(--text-green);
+      padding: 10px 14px;
+      font-size: 14px;
+      border-radius: 4px;
+      outline: none;
+      letter-spacing: 1px;
+    }
+
+    .modal-input:focus {
+      box-shadow: 0 0 10px rgba(255, 42, 133, 0.4);
+    }
+
+    .modal-btn {
+      background: var(--accent-pink);
+      color: #fff;
+      font-weight: bold;
+      border: none;
+      padding: 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    .modal-btn:hover {
+      box-shadow: 0 0 12px var(--accent-pink);
+    }
+
+    .modal-error {
+      color: var(--error-red);
+      font-size: 13px;
+      text-align: center;
+      display: none;
+    }
+
+    /* حاوية الشات الرئيسية */
+    .terminal-container {
+      width: 100%;
+      max-width: 880px;
+      height: 92vh;
+      background: #090a0f;
+      border: 1px solid var(--text-green);
+      box-shadow: 0 0 15px rgba(0, 255, 102, 0.2), 0 0 30px rgba(255, 42, 133, 0.1);
+      border-radius: 8px;
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .terminal-header {
+      background: var(--terminal-bar);
+      padding: 10px 15px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .terminal-buttons {
+      display: flex;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .dot-red { background: #ff5f56; }
+    .dot-yellow { background: #ffbd2e; }
+    .dot-green { background: #27c93f; }
+
+    .terminal-title {
+      font-size: 13px;
+      color: var(--accent-pink);
+      letter-spacing: 1px;
+    }
+
+    .pinned-bar {
+      background: rgba(255, 189, 46, 0.08);
+      border-bottom: 1px dashed var(--admin-gold);
+      padding: 8px 15px;
+      font-size: 12px;
+      color: var(--admin-gold);
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .pinned-text {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* منطقة الرسائل */
+    .chat-messages {
+      flex: 1;
+      padding: 15px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .chat-messages::-webkit-scrollbar {
+      width: 6px;
+    }
+    .chat-messages::-webkit-scrollbar-thumb {
+      background: var(--border-color);
+      border-radius: 3px;
+    }
+
+    .message-card {
+      background: rgba(16, 20, 26, 0.8);
+      border-right: 3px solid var(--accent-pink);
+      padding: 10px 12px;
+      border-radius: 4px;
+      position: relative;
+      animation: fadeIn 0.2s ease-in;
+    }
+
+    .message-meta {
+      font-size: 11px;
+      margin-bottom: 5px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .user-info {
+      display: flex;
+      gap: 8px;
+    }
+
+    .message-user {
+      color: var(--accent-pink);
+      font-weight: bold;
+    }
+
+    .message-time {
+      color: #6e7681;
+    }
+
+    .message-content {
+      font-size: 14px;
+      line-height: 1.5;
+      color: #e6edf3;
+      word-break: break-word;
+    }
+
+    /* تنسيق الكود البرمجي */
+    .code-container {
+      margin: 8px 0;
+      background: var(--code-bg);
+      border: 1px solid var(--border-color);
+      border-left: 3px solid var(--text-green);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .code-content {
+      padding: 10px 12px;
+      margin: 0;
+      overflow-x: auto;
+      direction: ltr;
+      text-align: left;
+      font-size: 13px;
+      color: var(--text-green);
+      white-space: pre;
+    }
+
+    .code-toolbar {
+      background: #11141a;
+      padding: 5px 10px;
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    /* الأزرار والأدوات */
+    .link-toolbar {
+      margin-top: 8px;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .action-btn {
+      background: transparent;
+      border: 1px solid var(--text-green);
+      color: var(--text-green);
+      padding: 3px 8px;
+      font-size: 11px;
+      border-radius: 3px;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.2s;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .action-btn:hover {
+      background: var(--text-green);
+      color: #000;
+      box-shadow: 0 0 8px var(--text-green);
+    }
+
+    .action-btn.pink {
+      border-color: var(--accent-pink);
+      color: var(--accent-pink);
+    }
+
+    .action-btn.pink:hover {
+      background: var(--accent-pink);
+      color: #fff;
+      box-shadow: 0 0 8px var(--accent-pink);
+    }
+
+    .action-btn.gold {
+      border-color: var(--admin-gold);
+      color: var(--admin-gold);
+    }
+
+    .action-btn.gold:hover {
+      background: var(--admin-gold);
+      color: #000;
+    }
+
+    .action-btn.red {
+      border-color: var(--error-red);
+      color: var(--error-red);
+    }
+
+    .action-btn.red:hover {
+      background: var(--error-red);
+      color: #fff;
+    }
+
+    .admin-controls {
+      display: none;
+      gap: 5px;
+    }
+
+    /* منطقة الإدخال */
+    .chat-input-area {
+      background: var(--terminal-bar);
+      border-top: 1px solid var(--border-color);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .prompt-label {
+      color: var(--text-green);
+      font-size: 13px;
+    }
+
+    .terminal-input {
+      background: #000;
+      border: 1px solid var(--border-color);
+      color: var(--text-green);
+      padding: 8px 12px;
+      font-size: 13px;
+      border-radius: 4px;
+      outline: none;
+    }
+
+    .terminal-input:focus {
+      border-color: var(--text-green);
+      box-shadow: 0 0 5px rgba(0, 255, 102, 0.4);
+    }
+
+    .username-input {
+      width: 140px;
+      border-color: var(--accent-pink);
+      color: var(--accent-pink);
+    }
+
+    textarea.terminal-input {
+      resize: none;
+      height: 42px;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    .send-btn {
+      background: var(--text-green);
+      color: #000;
+      font-weight: bold;
+      border: none;
+      padding: 0 18px;
+      height: 42px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+
+    .send-btn:hover {
+      opacity: 0.9;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+
+<!-- شاشة القفل الأولى (رمز المرور 16 رقم) -->
+<div id="authOverlay" class="modal-overlay">
+  <div class="modal-card">
+    <div class="terminal-header">
+      <div class="terminal-buttons">
+        <span class="dot dot-red"></span>
+        <span class="dot dot-yellow"></span>
+        <span class="dot dot-green"></span>
+      </div>
+      <div class="terminal-title">SECURITY GATEWAY // PASSCODE REQUIRED</div>
+      <div>🔒</div>
+    </div>
+    <form class="modal-body" id="authForm">
+      <div class="modal-prompt">[!] اكتب الرقم السري المكون من ١٦ رقم للولوج إلى النظام:</div>
+      <input type="password" id="passcodeInput" class="modal-input" placeholder="••••••••" style="text-align: center; letter-spacing: 3px;" autofocus autocomplete="off">
+      <div class="modal-error" id="authError">❌ رمز المرور غير صحيح! تم رفض الوصول.</div>
+      <button type="submit" class="modal-btn">تحقق والولوج ↵</button>
+    </form>
+  </div>
+</div>
+
+<!-- نافذة تسجيل دخول المشرف (Admin Login) -->
+<div id="adminModal" class="modal-overlay" style="display: none;">
+  <div class="modal-card">
+    <div class="terminal-header">
+      <div class="terminal-buttons">
+        <span class="dot dot-red"></span>
+        <span class="dot dot-yellow"></span>
+        <span class="dot dot-green"></span>
+      </div>
+      <div class="terminal-title">ROOT PRIVILEGES // AUTHENTICATION</div>
+      <button type="button" onclick="closeAdminModal()" style="background:none; border:none; color:#fff; cursor:pointer;">✕</button>
+    </div>
+    <form class="modal-body" id="adminLoginForm">
+      <div class="modal-prompt">[#] أدخل بيانات المشرف للحصول على صلاحيات الـ Root:</div>
+      <input type="text" id="adminUser" class="modal-input" placeholder="اسم المستخدم (admin)" autocomplete="off">
+      <input type="password" id="adminPass" class="modal-input" placeholder="كلمة المرور" autocomplete="off">
+      <div class="modal-error" id="adminLoginError">❌ بيانات المشرف غير صحيحة!</div>
+      <button type="submit" class="modal-btn">تأكيد الصلاحيات ↵</button>
+    </form>
+  </div>
+</div>
+
+<!-- الشات الرئيسي -->
+<div class="terminal-container" id="chatContainer">
+  <div class="terminal-header">
+    <div class="terminal-buttons">
+      <span class="dot dot-red"></span>
+      <span class="dot dot-yellow"></span>
+      <span class="dot dot-green"></span>
+    </div>
+    <div class="terminal-title" id="terminalTitle">user@linux-chat: ~ /public_channel</div>
+    <div style="display: flex; gap: 10px; align-items: center;">
+      <button id="clearChatBtn" class="action-btn red" style="display: none;" onclick="clearAllMessages()">🗑️ مسح الشات بالكامل</button>
+      <div style="font-size: 11px; color: var(--text-green);">LIVE 🟢</div>
+    </div>
+  </div>
+
+  <!-- شريط الرسالة المثبتة -->
+  <div class="pinned-bar" id="pinnedBar">
+    <div class="pinned-text" id="pinnedText">📌 [رسالة مثبتة]</div>
+    <button id="unpinBtn" class="action-btn red" style="display: none;" onclick="unpinMessage()">إلغاء التثبيت ✕</button>
+  </div>
+
+  <!-- حاوية الرسائل -->
+  <div class="chat-messages" id="messagesContainer"></div>
+
+  <!-- شريط الإدخال والتحكم -->
+  <div class="chat-input-area">
+    <div class="input-row">
+      <div class="prompt-label">user:</div>
+      <input type="text" id="usernameInput" class="terminal-input username-input" placeholder="اسمك..." value="anonymous">
+      <button type="button" id="adminLoginToggle" class="action-btn pink" onclick="openAdminModal()">🔑 دخول المشرف (Admin)</button>
+    </div>
+    <form class="input-row" id="chatForm">
+      <textarea id="messageInput" class="terminal-input" style="flex: 1;" placeholder="اكتب رسالتك أو ضع كود داخل ```كود``` (اضغط Enter للإرسال و Shift+Enter لسطر جديد)" autocomplete="off"></textarea>
+      <button type="submit" class="send-btn">إرسال ↵</button>
+    </form>
+  </div>
+</div>
+
+<script>
+  // 1. المتغيرات والبيانات السرية
+  const PASSCODE_ENTRY = "951357";
+  const ADMIN_CREDENTIALS = { user: "admin", pass: "96969696" };
+  let isAdmin = false;
+
+  const authOverlay = document.getElementById('authOverlay');
+  const authForm = document.getElementById('authForm');
+  const passcodeInput = document.getElementById('passcodeInput');
+  const authError = document.getElementById('authError');
+  const chatContainer = document.getElementById('chatContainer');
+  const adminModal = document.getElementById('adminModal');
+  const adminLoginForm = document.getElementById('adminLoginForm');
+  const adminLoginError = document.getElementById('adminLoginError');
+  const adminLoginToggle = document.getElementById('adminLoginToggle');
+  const clearChatBtn = document.getElementById('clearChatBtn');
+  const terminalTitle = document.getElementById('terminalTitle');
+  const pinnedBar = document.getElementById('pinnedBar');
+  const pinnedText = document.getElementById('pinnedText');
+  const unpinBtn = document.getElementById('unpinBtn');
+  const messagesContainer = document.getElementById('messagesContainer');
+  const chatForm = document.getElementById('chatForm');
+  const messageInput = document.getElementById('messageInput');
+  const usernameInput = document.getElementById('usernameInput');
+
+  // تسجيل الدخول بالرقم السري للموقع
+  authForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (passcodeInput.value.trim() === PASSCODE_ENTRY) {
+      authOverlay.style.display = 'none';
+      chatContainer.style.display = 'flex';
+      messageInput.focus();
+    } else {
+      authError.style.display = 'block';
+      passcodeInput.value = '';
+      passcodeInput.focus();
+    }
+  });
+
+  // التحكم في نافذة المشرف
+  function openAdminModal() {
+    if (isAdmin) {
+      if (confirm("هل تريد تسجيل الخروج من وضع المشرف؟")) {
+        setAdminState(false);
+      }
+      return;
+    }
+    adminModal.style.display = 'flex';
+    document.getElementById('adminUser').focus();
+  }
+
+  function closeAdminModal() {
+    adminModal.style.display = 'none';
+    adminLoginError.style.display = 'none';
+  }
+
+  adminLoginForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const u = document.getElementById('adminUser').value.trim();
+    const p = document.getElementById('adminPass').value.trim();
+
+    if (u === ADMIN_CREDENTIALS.user && p === ADMIN_CREDENTIALS.pass) {
+      setAdminState(true);
+      closeAdminModal();
+    } else {
+      adminLoginError.style.display = 'block';
+    }
+  });
+
+  function setAdminState(active) {
+    isAdmin = active;
+    if (active) {
+      usernameInput.value = "root@admin";
+      adminLoginToggle.innerText = "🔒 خروج من وضع المشرف";
+      adminLoginToggle.classList.remove('pink');
+      adminLoginToggle.classList.add('gold');
+      clearChatBtn.style.display = 'inline-flex';
+      if (unpinBtn) unpinBtn.style.display = 'inline-flex';
+      terminalTitle.innerText = "root@linux-chat: ~ # [ADMIN_MODE]";
+      terminalTitle.style.color = "var(--admin-gold)";
+    } else {
+      usernameInput.value = "anonymous";
+      adminLoginToggle.innerText = "🔑 دخول المشرف (Admin)";
+      adminLoginToggle.classList.add('pink');
+      adminLoginToggle.classList.remove('gold');
+      clearChatBtn.style.display = 'none';
+      if (unpinBtn) unpinBtn.style.display = 'none';
+      terminalTitle.innerText = "user@linux-chat: ~ /public_channel";
+      terminalTitle.style.color = "var(--accent-pink)";
+    }
+    document.querySelectorAll('.admin-controls').forEach(el => {
+      el.style.display = active ? 'flex' : 'none';
+    });
+  }
+
+  // 2. إعدادات Firebase الخاصة بمشروعك
+  const firebaseConfig = {
+    apiKey: "AIzaSyDY6x4xgpUJtSWbtd-lp0OMEl5kbUYD914",
+    authDomain: "test-5e786.firebaseapp.com",
+    databaseURL: "https://test-5e786-default-rtdb.firebaseio.com",
+    projectId: "test-5e786",
+    storageBucket: "test-5e786.firebasestorage.app",
+    messagingSenderId: "224110152558",
+    appId: "1:224110152558:web:7e82f7a92cbeae2649cf7f",
+    measurementId: "G-H4YG670832"
+  };
+
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.database().ref("messages");
+  const pinnedDb = firebase.database().ref("pinned_message");
+
+  function extractUrls(text) {
+    const cleaned = text.replace(/```[\s\S]*?```/g, '');
+    const urlRegex = /(https?:\/\/[^\s]+)/g;
+    return cleaned.match(urlRegex) || [];
+  }
+
+  function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+  }
+
+  // معالجة الأكواد البرمجية والنصوص
+  function formatMessageContent(text) {
+    const parts = text.split(/(```[\s\S]*?```)/g);
+    let resultHtml = '';
+
+    parts.forEach(part => {
+      if (part.startsWith('```') && part.endsWith('```') && part.length >= 6) {
+        let code = part.slice(3, -3);
+        if (code.startsWith('\n')) code = code.slice(1);
+        if (code.endsWith('\n')) code = code.slice(0, -1);
+        
+        resultHtml += `
+          <div class="code-container">
+            <pre class="code-content"><code>${escapeHtml(code)}</code></pre>
+            <div class="code-toolbar">
+              <button class="action-btn pink" onclick="copyCodeBlock(this)">⎘ نسخ الكود</button>
+            </div>
+          </div>
+        `;
+      } else if (part) {
+        let normal = escapeHtml(part).replace(/\n/g, '<br>');
+        resultHtml += `<span>${normal}</span>`;
+      }
+    });
+
+    return resultHtml;
+  }
+
+  function appendMessage(id, data) {
+    const existing = document.getElementById(`msg-${id}`);
+    if (existing) return;
+
+    const card = document.createElement('div');
+    card.className = 'message-card';
+    card.id = `msg-${id}`;
+
+    const formattedContent = formatMessageContent(data.text || '');
+    const urls = extractUrls(data.text || '');
+
+    let linksHtml = '';
+    if (urls.length > 0) {
+      linksHtml = '<div class="link-toolbar">';
+      urls.forEach((url) => {
+        linksHtml += `
+          <a href="${encodeURI(url)}" target="_blank" rel="noopener noreferrer" class="action-btn">
+            ↗ فتح في نافذة جديدة
+          </a>
+          <button class="action-btn pink" onclick="copyToClipboard('${encodeURI(url)}', this)">
+            ⎘ نسخ الرابط
+          </button>
+        `;
+      });
+      linksHtml += '</div>';
+    }
+
+    card.innerHTML = `
+      <div class="message-meta">
+        <div class="user-info">
+          <span class="message-user">@${escapeHtml(data.user || 'anonymous')}</span>
+          <span class="message-time">${data.timestamp || ''}</span>
+        </div>
+        <div class="admin-controls" style="display: ${isAdmin ? 'flex' : 'none'};">
+          <button class="action-btn gold" onclick="pinMessage('${escapeHtml(data.user)}', '${escapeHtml(data.text)}')">📌 تثبيت</button>
+          <button class="action-btn red" onclick="deleteMessage('${id}')">🗑️ حذف</button>
+        </div>
+      </div>
+      <div class="message-content">${formattedContent}</div>
+      ${linksHtml}
+    `;
+
+    messagesContainer.appendChild(card);
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+  }
+
+  // نسخ محتوى الكود
+  window.copyCodeBlock = function(btn) {
+    const codeElement = btn.closest('.code-container').querySelector('code');
+    const codeText = codeElement.innerText;
+    navigator.clipboard.writeText(codeText).then(() => {
+      const originalText = btn.innerText;
+      btn.innerText = '✓ تم نسخ الكود!';
+      btn.style.borderColor = '#27c93f';
+      setTimeout(() => {
+        btn.innerText = originalText;
+        btn.style.borderColor = '';
+      }, 1500);
+    });
+  };
+
+  // دوال المشرف
+  window.deleteMessage = function(id) {
+    if (!isAdmin) return;
+    if (confirm("هل أنت متأكد من حذف هذه الرسالة؟")) {
+      db.child(id).remove();
+    }
+  };
+
+  window.pinMessage = function(user, text) {
+    if (!isAdmin) return;
+    pinnedDb.set({ user: user, text: text });
+  };
+
+  window.unpinMessage = function() {
+    if (!isAdmin) return;
+    pinnedDb.remove();
+  };
+
+  window.clearAllMessages = function() {
+    if (!isAdmin) return;
+    if (confirm("تحذير: سيتم مسح جميع الرسائل من الشات نهائياً! هل تريد المتابعة؟")) {
+      db.remove();
+    }
+  };
+
+  function renderPinned(data) {
+    if (data && data.text) {
+      pinnedBar.style.display = 'flex';
+      pinnedText.innerHTML = `📌 <b>@${escapeHtml(data.user)}:</b> ${escapeHtml(data.text)}`;
+      unpinBtn.style.display = isAdmin ? 'inline-flex' : 'none';
+    } else {
+      pinnedBar.style.display = 'none';
+      pinnedText.innerHTML = '';
+    }
+  }
+
+  window.copyToClipboard = function(url, btnElement) {
+    navigator.clipboard.writeText(url).then(() => {
+      const originalText = btnElement.innerText;
+      btnElement.innerText = '✓ تم النسخ!';
+      btnElement.style.borderColor = '#27c93f';
+      setTimeout(() => {
+        btnElement.innerText = originalText;
+        btnElement.style.borderColor = '';
+      }, 1500);
+    });
+  };
+
+  // إرسال عند ضغط Enter والنزول لسطر جديد عند Shift+Enter
+  messageInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      chatForm.dispatchEvent(new Event('submit'));
+    }
+  });
+
+  chatForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = messageInput.value.trim();
+    const user = usernameInput.value.trim() || 'anonymous';
+    if (!text) return;
+
+    const messageData = {
+      user: user,
+      text: text,
+      timestamp: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+      createdAt: Date.now()
+    };
+
+    db.push(messageData);
+    messageInput.value = '';
+    messageInput.focus();
+  });
+
+  // الاستماع للتغييرات الحية في قاعدة البيانات
+  db.limitToLast(100).on('child_added', (snapshot) => {
+    appendMessage(snapshot.key, snapshot.val());
+  });
+
+  db.on('child_removed', (snapshot) => {
+    const el = document.getElementById(`msg-${snapshot.key}`);
+    if (el) el.remove();
+  });
+
+  pinnedDb.on('value', (snapshot) => {
+    renderPinned(snapshot.val());
+  });
+</script>
+</body>
+</html>
